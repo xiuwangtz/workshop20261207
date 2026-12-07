@@ -1,0 +1,13 @@
+name: test
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # package-lock 的下載網址指向 npmmirror，CI 改用官方 registry
+      - run: npm ci --registry=https://registry.npmjs.org/ --replace-registry-host=registry.npmmirror.com
+      - run: npm test
