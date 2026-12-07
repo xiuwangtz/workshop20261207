@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>寶寶紀錄</title>
+<style>
+  :root { color-scheme: dark; --bg:#14161a; --panel:#1e2128; --btn:#2c313b; --text:#e8e6e3; --muted:#8b9099; --accent:#e0a96d; --err:#e57373; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font: 16px/1.4 system-ui, "Noto Sans TC", sans-serif; }
+  body { display:flex; flex-direction:column; }
+  header { padding:12px 16px; color:var(--muted); font-size:14px; }
+  #status { color:var(--accent); }
+  #list { flex:1; overflow-y:auto; margin:0; padding:0 16px; list-style:none; }
+  #list li { display:flex; gap:12px; padding:8px 0; border-bottom:1px solid #262a31; }
+  #list time { color:var(--muted); font-variant-numeric:tabular-nums; min-width:9em; }
+  #panel { background:var(--panel); padding:12px 12px calc(12px + env(safe-area-inset-bottom)); border-radius:16px 16px 0 0; }
+  #msg { min-height:1.4em; margin:0 4px 8px; font-size:15px; }
+  #msg.err { color:var(--err); }
+  .row { display:grid; gap:8px; margin-bottom:10px; }
+  .label { color:var(--muted); font-size:13px; margin:0 4px 4px; }
+  button, input { font:inherit; font-size:18px; min-height:56px; border:0; border-radius:12px; background:var(--btn); color:var(--text); }
+  button:active { filter:brightness(1.4); }
+  #feed { grid-template-columns:repeat(4,1fr); }
+  #diaper { grid-template-columns:repeat(3,1fr); }
+  #sleep { grid-template-columns:1fr 1fr; }
+  #manual { display:grid; grid-template-columns:1fr auto; gap:8px; grid-column:span 4; }
+  #manual input { padding:0 12px; width:100%; }
+  #manual button { padding:0 20px; }
+  .primary { background:#3a3326; color:var(--accent); }
+</style>
+</head>
+<body>
+  <header>寶寶紀錄（僅存在本機）　<span id="status"></span></header>
+  <ul id="list"></ul>
+  <section id="panel">
+    <p id="msg" role="status"></p>
+    <div class="label">餵奶（ml）</div>
+    <div class="row" id="feed">
+      <form id="manual" novalidate><input id="ml" type="number" inputmode="numeric" min="1" max="500" placeholder="手動輸入 ml（上限 500）"><button>記錄</button></form>
+    </div>
+    <div class="label">尿布</div>
+    <div class="row" id="diaper"></div>
+    <div class="label">睡眠</div>
+    <div class="row" id="sleep">
+      <button id="sleep-start" class="primary">開始睡眠</button>
+      <button id="sleep-end" class="primary">結束睡眠</button>
+    </div>
+  </section>
+  <script type="module" src="src/ui.js"></script>
+</body>
+</html>
