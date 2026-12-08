@@ -2,7 +2,7 @@ import { FEED_PRESETS, DIAPER_KINDS, RECORDERS } from "./presets.js";
 import { addFeed, addDiaper, startSleep, endSleep, openSleep, lastFeedMl, formatTime } from "./events.js";
 import { load, save } from "./store.js";
 import { getRecorder, setRecorder } from "./recorder.js";
-import { dailySummary, recorderCounts, toCSV, CSV_HEADER, toRowCells, reportDates } from "./report.js";
+import { dailySummary, recorderCounts, toCSV, toRowCells, reportDates } from "./report.js";
 import { importEvents, parseImportFile } from "./importer.js";
 
 const $ = (id) => document.getElementById(id);
@@ -23,7 +23,8 @@ function describe(e) {
 }
 
 function render() {
-  const recent = [...events].sort((a, b) => (b.at ?? b.start).localeCompare(a.at ?? a.start)).slice(0, 50);
+  // 新的在上；同一分鐘內也是後記的在上（先反轉，穩定排序會保留這個順序）
+  const recent = [...events].reverse().sort((a, b) => (b.at ?? b.start).localeCompare(a.at ?? a.start)).slice(0, 50);
   $("list").replaceChildren(...recent.map((e) => {
     const li = el("li");
     li.append(el("time", e.at ?? e.start), el("span", describe(e)), el("span", e.by, "by"));
@@ -116,13 +117,15 @@ function table(header, rows) {
 }
 
 // ── 回診報告 ──
+// 與 CSV 標題相同，只是折行，讓 7 欄在手機寬度內放得下
+const SCREEN_HEADER = ["日期", "餵奶\n次數", "餵奶\n總量(ml)", "尿布數", "濕", "便", "睡眠\n時數"];
 function renderReport(startDate) {
   const rows = dailySummary(events, startDate);
   const counts = recorderCounts(events, startDate);
   const dates = reportDates(startDate);
   $("sheet-body").replaceChildren(
     el("p", `${dates[0]} ～ ${dates.at(-1)}（7 天）`, "muted"),
-    table(CSV_HEADER, rows.map(toRowCells)),
+    table(SCREEN_HEADER, rows.map(toRowCells)),
     el("h3", "記錄者統計（此 7 天，筆數）"),
     Object.keys(counts).length
       ? table(["記錄者", "筆數"], Object.entries(counts))
