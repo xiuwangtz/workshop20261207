@@ -31,8 +31,12 @@ function render() {
   }));
   const open = openSleep(events);
   $("status").textContent = open ? `睡眠中（${open.start.slice(11)} 開始）` : "";
-  $("ml").value = lastFeedMl(events) ?? "";
   for (const b of $("recorder").children) b.setAttribute("aria-pressed", String(b.dataset.name === recorder));
+}
+
+// 只在啟動與成功記一筆餵奶後帶入，避免切換記錄者等重繪時蓋掉使用者正在輸入的數字
+function prefillMl() {
+  $("ml").value = lastFeedMl(events) ?? "";
 }
 
 function showMsg(text, isError) {
@@ -41,11 +45,19 @@ function showMsg(text, isError) {
 }
 
 function apply(result, okText) {
-  if (!result.ok) return showMsg(result.error, true);
+  if (!result.ok) {
+    showMsg(result.error, true);
+    return false;
+  }
   events = result.events;
   save(events);
   render();
   showMsg(`✓ ${okText}（${recorder}）`);
+  return true;
+}
+
+function addFeedNow(ml) {
+  if (apply(addFeed(events, ml, new Date(), recorder), `餵奶 ${ml} ml`)) prefillMl();
 }
 
 function button(text, onClick) {
@@ -74,11 +86,10 @@ $("recorder").append(...RECORDERS.map((name) => {
   b.dataset.name = name;
   return b;
 }));
-$("feed").prepend(...FEED_PRESETS.map((ml) => button(String(ml), () => apply(addFeed(events, ml, new Date(), recorder), `餵奶 ${ml} ml`))));
+$("feed").prepend(...FEED_PRESETS.map((ml) => button(String(ml), () => addFeedNow(ml))));
 $("manual").addEventListener("submit", (ev) => {
   ev.preventDefault();
-  const ml = Number($("ml").value);
-  apply(addFeed(events, ml, new Date(), recorder), `餵奶 ${ml} ml`);
+  addFeedNow(Number($("ml").value));
 });
 $("diaper").append(...DIAPER_KINDS.map((k) => button(k, () => apply(addDiaper(events, k, new Date(), recorder), `尿布 ${k}`))));
 $("sleep-start").addEventListener("click", () => apply(startSleep(events, new Date(), recorder), "開始睡眠"));
@@ -163,3 +174,4 @@ $("export").addEventListener("click", () => {
 });
 
 render();
+prefillMl();

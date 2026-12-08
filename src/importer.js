@@ -1,8 +1,14 @@
 import { DEFAULT_BY } from "./presets.js";
-import { isValidMl } from "./events.js";
+import { isValidMl, formatTime } from "./events.js";
 
 const TIME_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
-const isTime = (s) => typeof s === "string" && TIME_RE.test(s);
+// 格式正確且日期時間真的存在（排除 02-30、25:00 這類值）
+function isTime(s) {
+  if (typeof s !== "string" || !TIME_RE.test(s)) return false;
+  const [y, mo, d, h, mi] = s.split(/[- :]/).map(Number);
+  const t = new Date(Date.UTC(y, mo - 1, d, h, mi));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d && t.getUTCHours() === h && t.getUTCMinutes() === mi;
+}
 
 export function parseImportFile(text) {
   let json;
@@ -16,20 +22,23 @@ export function parseImportFile(text) {
 }
 
 // 檢查單筆格式，回傳整理後的紀錄或錯誤類型
-// 順序：格式錯誤 → 奶量異常 → 結束早於開始（重複、睡眠重疊在 importEvents 判斷）
-function check(e) {
+// 順序：格式錯誤 → 未來時間 → 奶量異常 → 結束早於開始（重複、睡眠重疊在 importEvents 判斷）
+function check(e, nowStr) {
   const by = e?.by ?? DEFAULT_BY;
   if (e?.type === "feed") {
     if (!isTime(e.at) || typeof e.ml !== "number") return { reason: "格式錯誤" };
+    if (e.at > nowStr) return { reason: "未來時間" };
     if (!isValidMl(e.ml)) return { reason: "奶量異常" };
     return { event: { type: "feed", at: e.at, ml: e.ml, by } };
   }
   if (e?.type === "diaper") {
     if (!isTime(e.at) || !["濕", "便", "濕+便"].includes(e.kind)) return { reason: "格式錯誤" };
+    if (e.at > nowStr) return { reason: "未來時間" };
     return { event: { type: "diaper", at: e.at, kind: e.kind === "濕+便" ? "便" : e.kind, by } };
   }
   if (e?.type === "sleep") {
     if (!isTime(e.start) || !isTime(e.end)) return { reason: "格式錯誤" };
+    if (e.start > nowStr || e.end > nowStr) return { reason: "未來時間" };
     if (e.end < e.start) return { reason: "結束早於開始" };
     return { event: { type: "sleep", start: e.start, end: e.end, by } };
   }
@@ -42,7 +51,9 @@ const keyOf = (e) => `${e.type}|${timeOf(e)}`;
 const overlaps = (a, b) => a.start < (b.end ?? "9999") && b.start < (a.end ?? "9999");
 
 // 匯入：不修改 existing；有問題的筆不匯入，其餘照常匯入
-export function importEvents(existing, incoming) {
+// 晚於現在的紀錄不匯入，否則之後的「開始睡眠」會一直被判為重疊
+export function importEvents(existing, incoming, now = new Date()) {
+  const nowStr = formatTime(now);
   const keys = new Set(existing.map(keyOf));
   const sleeps = existing.filter((e) => e.type === "sleep");
   const accepted = [];
@@ -55,7 +66,7 @@ export function importEvents(existing, incoming) {
 
   const valid = [];
   incoming.forEach((raw, index) => {
-    const { event, reason } = check(raw);
+    const { event, reason } = check(raw, nowStr);
     if (reason) reject(index, reason);
     else valid.push({ index, event });
   });

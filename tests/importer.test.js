@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { importEvents, parseImportFile } from "../src/importer.js";
 import { normalizeSeed } from "../src/store.js";
 import { recorderCounts } from "../src/report.js";
+import { startSleep } from "../src/events.js";
 
 const read = (f) => readFileSync(new URL(`../data/${f}`, import.meta.url), "utf-8");
 const seed = normalizeSeed(JSON.parse(read("baby_seed.json")));
@@ -137,5 +138,45 @@ describe("5-13 匯入檔解析", () => {
     const r = parseImportFile(read("baby_history.json"));
     expect(r.ok).toBe(true);
     expect(r.events).toHaveLength(297);
+  });
+});
+
+describe("審查修正：時間檢查", () => {
+  it.each(["2026-02-30 03:00", "2026-13-01 03:00", "2026-12-01 25:00", "2026-12-01 03:60"])(
+    "C5-6 不存在的時間 %s：格式錯誤",
+    (at) => {
+      expect(importEvents([], [{ type: "feed", at, ml: 60 }]).rejected.map((x) => x.reason)).toEqual(["格式錯誤"]);
+    },
+  );
+
+  it("C5-6 睡眠結束時間不存在：格式錯誤", () => {
+    const ev = { type: "sleep", start: "2026-12-01 23:00", end: "2026-12-01 25:30" };
+    expect(importEvents([], [ev]).rejected.map((x) => x.reason)).toEqual(["格式錯誤"]);
+  });
+
+  it("晚於現在的紀錄不匯入（未來時間），之後仍可開始睡眠", () => {
+    const now = new Date(2026, 11, 8, 12, 0);
+    const r = importEvents([], [
+      { type: "sleep", start: "2027-12-01 01:00", end: "2027-12-01 03:00", by: "爸爸" },
+      { type: "feed", at: "2026-12-08 12:01", ml: 60, by: "爸爸" },
+      { type: "feed", at: "2026-12-08 12:00", ml: 60, by: "爸爸" },
+    ], now);
+    expect(r.rejected).toEqual([
+      { time: "2027-12-01 01:00", reason: "未來時間" },
+      { time: "2026-12-08 12:01", reason: "未來時間" },
+    ]);
+    expect(r.events).toHaveLength(1);
+    expect(startSleep(r.events, now, "媽媽").ok).toBe(true);
+  });
+
+  it("睡眠結束時間晚於現在也算未來時間", () => {
+    const now = new Date(2026, 11, 8, 12, 0);
+    const ev = { type: "sleep", start: "2026-12-08 11:00", end: "2026-12-08 13:00" };
+    expect(importEvents([], [ev], now).rejected.map((x) => x.reason)).toEqual(["未來時間"]);
+  });
+
+  it("格式錯誤優先於未來時間", () => {
+    const now = new Date(2026, 11, 8, 12, 0);
+    expect(importEvents([], [{ type: "feed", at: "2027-02-30 03:00", ml: 60 }], now).rejected.map((x) => x.reason)).toEqual(["格式錯誤"]);
   });
 });
