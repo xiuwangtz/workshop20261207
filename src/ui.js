@@ -22,16 +22,25 @@ function describe(e) {
   return e.end ? `睡眠 至 ${e.end.slice(11)}` : "睡眠中…";
 }
 
-function render() {
+// 白天 07:00～19:00 用糖果色，其餘時間用柔和的夜間色
+function applyTheme() {
+  const h = new Date().getHours();
+  document.documentElement.dataset.theme = h >= 7 && h < 19 ? "day" : "night";
+}
+
+const typeClass = (e) => `t-${e.type === "diaper" ? e.kind : e.type}`;
+
+function render(highlight) {
   // 新的在上；同一分鐘內也是後記的在上（先反轉，穩定排序會保留這個順序）
   const recent = [...events].reverse().sort((a, b) => (b.at ?? b.start).localeCompare(a.at ?? a.start)).slice(0, 50);
   $("list").replaceChildren(...recent.map((e) => {
-    const li = el("li");
+    const li = el("li", null, typeClass(e) + (e === highlight ? " new" : ""));
     li.append(el("time", e.at ?? e.start), el("span", describe(e)), el("span", e.by, "by"));
     return li;
   }));
   const open = openSleep(events);
-  $("status").textContent = open ? `睡眠中（${open.start.slice(11)} 開始）` : "";
+  $("status").textContent = open ? `🌙 睡眠中（${open.start.slice(11)} 開始）` : "";
+  $("status").className = open ? "sleeping" : "";
   for (const b of $("recorder").children) b.setAttribute("aria-pressed", String(b.dataset.name === recorder));
 }
 
@@ -40,25 +49,76 @@ function prefillMl() {
   $("ml").value = lastFeedMl(events) ?? "";
 }
 
-function showMsg(text, isError) {
-  $("msg").className = isError ? "err" : "";
+// ── 回饋：訊息卡、5 秒復原、飄出圖示、震動 ──
+let undoTimer;
+let undoEvents = null;
+let undoLabel = "";
+
+// 任何新訊息都會讓上一個復原失效，只有剛記下的那一筆能復原
+function showMsg(text, isError, canUndo = false) {
+  clearTimeout(undoTimer);
+  if (!canUndo) undoEvents = null;
+  $("toast").className = text ? (isError ? "show err" : "show") : "";
   $("msg").textContent = text;
+  $("undo").hidden = !canUndo;
+  $("bar").classList.remove("run");
+  if (canUndo) {
+    void $("bar").offsetWidth; // 重新播放倒數條
+    $("bar").classList.add("run");
+    undoTimer = setTimeout(() => showMsg(""), 5000);
+  }
 }
 
-function apply(result, okText) {
+$("undo").addEventListener("click", () => {
+  if (!undoEvents) return;
+  events = undoEvents;
+  save(events);
+  render();
+  prefillMl();
+  showMsg(`↩ 已復原「${undoLabel}」，就像沒按過`);
+});
+
+function pop(from, text, color) {
+  if (!from) return;
+  const r = from.getBoundingClientRect();
+  const p = el("div", text, "pop");
+  p.style.left = `${r.left + r.width / 2}px`;
+  p.style.top = `${r.top + r.height / 2}px`;
+  p.style.setProperty("--c", `var(--${color})`);
+  document.body.append(p);
+  setTimeout(() => p.remove(), 1000);
+}
+
+function shake(node) {
+  if (!node) return;
+  node.classList.remove("shake");
+  void node.offsetWidth;
+  node.classList.add("shake");
+  setTimeout(() => node.classList.remove("shake"), 400);
+}
+
+// fx：{ btn 按下的按鈕, icon 飄出的文字, color 類別色 }
+function apply(result, okText, fx = {}) {
   if (!result.ok) {
+    shake(fx.btn);
+    navigator.vibrate?.([30, 40, 30]);
     showMsg(result.error, true);
     return false;
   }
+  const before = events;
   events = result.events;
   save(events);
-  render();
-  showMsg(`✓ ${okText}（${recorder}）`);
+  render(events.find((e) => !before.includes(e)));
+  pop(fx.btn, fx.icon, fx.color);
+  navigator.vibrate?.(15);
+  undoEvents = before;
+  undoLabel = okText;
+  showMsg(`✓ 已記下 ${okText}（${recorder}）`, false, true);
   return true;
 }
 
-function addFeedNow(ml) {
-  if (apply(addFeed(events, ml, new Date(), recorder), `餵奶 ${ml} ml`)) prefillMl();
+function addFeedNow(ml, btn) {
+  if (apply(addFeed(events, ml, new Date(), recorder), `餵奶 ${ml} ml`, { btn, icon: `🍼 +${ml}ml`, color: "feed" })) prefillMl();
 }
 
 function button(text, onClick) {
@@ -87,14 +147,27 @@ $("recorder").append(...RECORDERS.map((name) => {
   b.dataset.name = name;
   return b;
 }));
-$("feed").prepend(...FEED_PRESETS.map((ml) => button(String(ml), () => addFeedNow(ml))));
+// 快選奶量：量越大底色越深一點，一眼看出份量（只是視覺，不做判斷）
+$("feed").prepend(...FEED_PRESETS.map((ml, i) => {
+  const b = button(`🍼 ${ml}`, (ev) => addFeedNow(ml, ev.currentTarget));
+  b.className = "feed";
+  b.style.setProperty("--k", (0.55 + 0.6 * i / (FEED_PRESETS.length - 1)).toFixed(2));
+  return b;
+}));
 $("manual").addEventListener("submit", (ev) => {
   ev.preventDefault();
-  addFeedNow(Number($("ml").value));
+  addFeedNow(Number($("ml").value), ev.submitter ?? $("manual").querySelector("button"));
 });
-$("diaper").append(...DIAPER_KINDS.map((k) => button(k, () => apply(addDiaper(events, k, new Date(), recorder), `尿布 ${k}`))));
-$("sleep-start").addEventListener("click", () => apply(startSleep(events, new Date(), recorder), "開始睡眠"));
-$("sleep-end").addEventListener("click", () => apply(endSleep(events, new Date()), "結束睡眠"));
+const DIAPER_FX = { 濕: { icon: "💧 濕", label: "💧 濕" }, 便: { icon: "⭐ 便", label: "⭐ 便" } };
+$("diaper").append(...DIAPER_KINDS.map((k) => {
+  const fx = DIAPER_FX[k] ?? { icon: k, label: k };
+  const b = button(fx.label, (ev) => apply(addDiaper(events, k, new Date(), recorder), `尿布 ${k}`,
+    { btn: ev.currentTarget, icon: fx.icon, color: k === "濕" ? "wet" : "poop" }));
+  b.className = k;
+  return b;
+}));
+$("sleep-start").addEventListener("click", (ev) => apply(startSleep(events, new Date(), recorder), "開始睡眠", { btn: ev.currentTarget, icon: "🌙 晚安", color: "sleep" }));
+$("sleep-end").addEventListener("click", (ev) => apply(endSleep(events, new Date()), "結束睡眠", { btn: ev.currentTarget, icon: "☀️ 醒來了", color: "sleep" }));
 
 // ── 全螢幕頁（報告、匯入結果） ──
 function openSheet(title, body, actions) {
@@ -176,5 +249,7 @@ $("export").addEventListener("click", () => {
   showMsg("✓ 已匯出 JSON 備份");
 });
 
+applyTheme();
+setInterval(applyTheme, 60_000);
 render();
 prefillMl();

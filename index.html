@@ -5,38 +5,75 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>寶寶紀錄</title>
 <style>
-  :root { color-scheme: dark; --bg:#14161a; --panel:#1e2128; --btn:#2c313b; --text:#e8e6e3; --muted:#8b9099; --accent:#e0a96d; --err:#e57373; }
-  * { box-sizing: border-box; }
-  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font: 16px/1.4 system-ui, "Noto Sans TC", sans-serif; }
+  /* 白天：奶油白底＋糖果色；晚上 19:00～07:00：深藍紫底、同色相但降低亮度飽和，避免刺眼 */
+  :root, :root[data-theme="day"] {
+    color-scheme: light;
+    --bg:#FFF8F0; --panel:#FFFFFF; --base:#F6EEE6; --text:#3A2E2A; --muted:#9A8A80; --line:#F0E4D8;
+    --feed:#FF9F7A; --wet:#6EC6FF; --poop:#FFD25E; --sleep:#B69CFF; --mom:#FF8FB1; --dad:#5FD8A6; --err:#FF7A7A;
+    --tint:38%; --shadow:0 4px 14px rgba(160,110,80,.14);
+  }
+  :root[data-theme="night"] {
+    color-scheme: dark;
+    --bg:#1A1830; --panel:#24213F; --base:#2E2A4D; --text:#D9D3E8; --muted:#8F88A8; --line:#2F2B4C;
+    --feed:#B8775F; --wet:#4E8DB5; --poop:#B39A52; --sleep:#8574BA; --mom:#B56A84; --dad:#4FA483; --err:#C07070;
+    --tint:42%; --shadow:none;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font: 16px/1.4 system-ui, "Noto Sans TC", sans-serif; transition: background-color .6s, color .6s; }
   body { display:flex; flex-direction:column; }
-  header { padding:12px 16px; color:var(--muted); font-size:14px; }
-  #status { color:var(--accent); }
+  header { padding:14px 16px 8px; display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+  header b { font-size:18px; }
+  header small { color:var(--muted); font-size:12px; }
+  #status { margin-left:auto; color:var(--sleep); font-size:14px; }
+  #status.sleeping { animation: breathe 3.2s ease-in-out infinite; }
+  @keyframes breathe { 0%,100% { opacity:.55; } 50% { opacity:1; text-shadow:0 0 12px var(--sleep); } }
   #list { flex:1; overflow-y:auto; margin:0; padding:0 16px; list-style:none; }
-  #list li { display:flex; gap:12px; padding:8px 0; border-bottom:1px solid #262a31; }
+  #list li { display:flex; align-items:center; gap:8px; padding:9px 4px; white-space:nowrap; border-bottom:1px solid var(--line); border-radius:12px; }
+  #list li::before { content:""; flex:none; width:10px; height:10px; border-radius:50%; background:var(--c, var(--muted)); }
+  #list li.new { animation: slide-in .45s cubic-bezier(.2,1.4,.4,1), flash 1.6s ease-out; }
+  @keyframes slide-in { from { transform:translateY(-14px); opacity:0; } }
+  @keyframes flash { 0% { background:color-mix(in srgb, var(--c) 45%, transparent); } 100% { background:transparent; } }
   #list .by { margin-left:auto; color:var(--muted); font-size:14px; }
-  #list time { color:var(--muted); font-variant-numeric:tabular-nums; min-width:9em; }
-  #panel { background:var(--panel); padding:12px 12px calc(12px + env(safe-area-inset-bottom)); border-radius:16px 16px 0 0; }
-  #msg { min-height:1.4em; margin:0 4px 8px; font-size:15px; }
-  #msg.err { color:var(--err); }
+  #list time { color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums; min-width:8.6em; }
+  #list li span:not(.by) { font-size:15px; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .t-feed { --c:var(--feed); } .t-濕 { --c:var(--wet); } .t-便 { --c:var(--poop); } .t-sleep { --c:var(--sleep); }
+  #panel { background:var(--panel); padding:10px 12px calc(12px + env(safe-area-inset-bottom)); border-radius:24px 24px 0 0; box-shadow:0 -6px 20px rgba(0,0,0,.06); transition: background-color .6s; }
+  #toast { position:relative; display:flex; align-items:center; gap:8px; min-height:44px; margin:0 0 8px; padding:0 4px 0 12px; border-radius:14px; overflow:hidden; }
+  #toast.show { background:var(--base); }
+  #msg { flex:1; margin:0; font-size:15px; }
+  #toast.err { background:color-mix(in srgb, var(--err) 22%, var(--panel)); }
+  #undo { min-height:36px; padding:0 16px; font-size:15px; background:var(--panel); color:var(--text); }
+  #undo[hidden] { display:none; }
+  #bar { position:absolute; left:0; bottom:0; height:3px; width:100%; background:var(--feed); transform-origin:left; transform:scaleX(0); }
+  #bar.run { animation: countdown 5s linear forwards; }
+  @keyframes countdown { from { transform:scaleX(1); } to { transform:scaleX(0); } }
   .row { display:grid; gap:8px; margin-bottom:10px; }
   .label { color:var(--muted); font-size:13px; margin:0 4px 4px; }
-  button, input { font:inherit; font-size:18px; min-height:56px; border:0; border-radius:12px; background:var(--btn); color:var(--text); }
-  button:active { filter:brightness(1.4); }
+  button, input { font:inherit; font-size:18px; min-height:56px; border:0; border-radius:20px; background:var(--base); color:var(--text); }
+  button { box-shadow:var(--shadow); transition: transform .35s cubic-bezier(.2,1.6,.4,1), background-color .6s; }
+  button:active { transform:scale(.94); transition-duration:.06s; }
+  .feed { padding:0; white-space:nowrap; background:color-mix(in srgb, var(--feed) calc(var(--tint) * var(--k, 1)), var(--panel)); }
+  .濕 { background:color-mix(in srgb, var(--wet) var(--tint), var(--panel)); }
+  .便 { background:color-mix(in srgb, var(--poop) var(--tint), var(--panel)); }
+  .primary { background:color-mix(in srgb, var(--sleep) var(--tint), var(--panel)); }
+  .shake { animation: shake .35s; }
+  @keyframes shake { 20%,60% { transform:translateX(-6px); } 40%,80% { transform:translateX(6px); } }
   #feed { grid-template-columns:repeat(4,1fr); }
   #diaper { grid-template-columns:repeat(2,1fr); }
   #tools { grid-template-columns:1fr 1fr 1fr 1fr 1fr; }
   #tools button { font-size:16px; min-height:44px; }
   #recorder { display:contents; }
-  #recorder button[aria-pressed="true"] { background:#3a3326; color:var(--accent); outline:2px solid var(--accent); }
+  #recorder button[aria-pressed="true"][data-name="媽媽"] { background:var(--mom); color:#3A2E2A; }
+  #recorder button[aria-pressed="true"][data-name="爸爸"] { background:var(--dad); color:#3A2E2A; }
   #sheet { position:fixed; inset:0; background:var(--bg); display:flex; flex-direction:column; }
   #sheet[hidden] { display:none; }
   #sheet-body { flex:1; overflow:auto; padding:0 16px; }
   #sheet h2 { margin:16px; font-size:18px; }
   #sheet h3 { font-size:15px; margin:16px 0 8px; }
   #sheet-actions { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:8px; padding:12px 12px calc(12px + env(safe-area-inset-bottom)); background:var(--panel); }
-  #sheet-actions input { padding:0 8px; min-width:0; }
+  #sheet-actions input { padding:0 6px; min-width:0; font-size:15px; border-radius:14px; }
   table { border-collapse:collapse; width:100%; font-size:14px; font-variant-numeric:tabular-nums; }
-  th, td { padding:6px 4px; border-bottom:1px solid #262a31; text-align:right; white-space:nowrap; }
+  th, td { padding:6px 4px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
   th:first-child, td:first-child { text-align:left; }
   th { color:var(--muted); font-weight:normal; white-space:pre-line; vertical-align:bottom; }
   .muted { color:var(--muted); font-size:13px; }
@@ -44,14 +81,21 @@
   #manual { display:grid; grid-template-columns:1fr auto; gap:8px; grid-column:span 4; }
   #manual input { padding:0 12px; width:100%; }
   #manual button { padding:0 20px; }
-  .primary { background:#3a3326; color:var(--accent); }
+  /* 按下後從按鈕飄出的小圖示 */
+  .pop { position:fixed; z-index:10; pointer-events:none; transform:translate(-50%,-50%); font-size:22px; font-weight:bold; color:var(--text);
+         padding:4px 12px; border-radius:999px; background:color-mix(in srgb, var(--c) 70%, var(--panel)); animation: float-up .9s ease-out forwards; white-space:nowrap; }
+  @keyframes float-up { 0% { opacity:0; transform:translate(-50%,-30%) scale(.6); } 20% { opacity:1; transform:translate(-50%,-70%) scale(1.12); } 100% { opacity:0; transform:translate(-50%,-260%) scale(1); } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation:none !important; transition:none !important; }
+    .pop { display:none; }
+  }
 </style>
 </head>
 <body>
-  <header>寶寶紀錄（僅存在本機）　<span id="status"></span></header>
+  <header><b>寶寶的每一刻</b><small>僅存在這支手機</small><span id="status"></span></header>
   <ul id="list"></ul>
   <section id="panel">
-    <p id="msg" role="status"></p>
+    <div id="toast"><p id="msg" role="status"></p><button type="button" id="undo" hidden>復原</button><i id="bar"></i></div>
     <div class="row" id="tools">
       <div id="recorder" role="group" aria-label="記錄者"></div>
       <button type="button" id="open-report">報告</button>
@@ -67,8 +111,8 @@
     <div class="row" id="diaper"></div>
     <div class="label">睡眠</div>
     <div class="row" id="sleep">
-      <button id="sleep-start" class="primary">開始睡眠</button>
-      <button id="sleep-end" class="primary">結束睡眠</button>
+      <button id="sleep-start" class="primary">🌙 開始睡眠</button>
+      <button id="sleep-end" class="primary">☀️ 結束睡眠</button>
     </div>
   </section>
   <section id="sheet" hidden>
