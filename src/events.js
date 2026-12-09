@@ -50,3 +50,9 @@ export function endSleep(events, now) {
   if (end < open.start) return fail("結束時間不能早於開始時間");
   return ok(events.map((e) => (e === open ? { ...e, end } : e)));
 }
+
+// 依物件本身比對，連點產生兩筆一模一樣的紀錄時只會刪掉被點的那一筆
+export function deleteEvent(events, target) {
+  if (!events.includes(target)) return fail("找不到這筆紀錄，可能已經刪除了");
+  return ok(events.filter((e) => e !== target));
+}

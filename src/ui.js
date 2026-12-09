@@ -1,5 +1,5 @@
 import { FEED_PRESETS, DIAPER_KINDS, RECORDERS } from "./presets.js";
-import { addFeed, addDiaper, startSleep, endSleep, openSleep, lastFeedMl, formatTime } from "./events.js";
+import { addFeed, addDiaper, startSleep, endSleep, openSleep, lastFeedMl, formatTime, deleteEvent } from "./events.js";
 import { load, save } from "./store.js";
 import { getRecorder, setRecorder } from "./recorder.js";
 import { dailySummary, recorderCounts, toCSV, toRowCells, reportDates } from "./report.js";
@@ -8,6 +8,7 @@ import { importEvents, parseImportFile } from "./importer.js";
 const $ = (id) => document.getElementById(id);
 let events = await load();
 let recorder = getRecorder(localStorage);
+let picked = null; // 列表中被點選、正顯示「刪除」的那一筆
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -29,13 +30,30 @@ function applyTheme() {
 }
 
 const typeClass = (e) => `t-${e.type === "diaper" ? e.kind : e.type}`;
+const typeColor = (e) => (e.type === "diaper" ? (e.kind === "濕" ? "wet" : "poop") : e.type);
 
 function render(highlight) {
   // 新的在上；同一分鐘內也是後記的在上（先反轉，穩定排序會保留這個順序）
   const recent = [...events].reverse().sort((a, b) => (b.at ?? b.start).localeCompare(a.at ?? a.start)).slice(0, 50);
   $("list").replaceChildren(...recent.map((e) => {
-    const li = el("li", null, typeClass(e) + (e === highlight ? " new" : ""));
-    li.append(el("time", e.at ?? e.start), el("span", describe(e)), el("span", e.by, "by"));
+    const li = el("li", null, typeClass(e) + (e === highlight ? " new" : "") + (e === picked ? " picked" : ""));
+    // 選取時時間省略年份，把空間留給說明，看清楚要刪的是哪一筆
+    li.append(el("time", (e.at ?? e.start).slice(e === picked ? 5 : 0)), el("span", describe(e)), el("span", e.by, "by"));
+    // 點一下紀錄才出現「刪除」，避免滑動列表時誤刪；再點一次收起
+    li.addEventListener("click", () => {
+      picked = picked === e ? null : e;
+      render();
+    });
+    if (e === picked) {
+      const del = button("刪除", (ev) => {
+        ev.stopPropagation();
+        del.disabled = true;
+        li.classList.add("leaving");
+        setTimeout(() => removeEvent(e, del), 220);
+      });
+      del.className = "del";
+      li.append(del);
+    }
     return li;
   }));
   const open = openSleep(events);
@@ -78,9 +96,8 @@ $("undo").addEventListener("click", () => {
   showMsg(`↩ 已復原「${undoLabel}」，就像沒按過`);
 });
 
-function pop(from, text, color) {
-  if (!from) return;
-  const r = from.getBoundingClientRect();
+function pop(r, text, color) {
+  if (!r || !text) return;
   const p = el("div", text, "pop");
   p.style.left = `${r.left + r.width / 2}px`;
   p.style.top = `${r.top + r.height / 2}px`;
@@ -106,15 +123,24 @@ function apply(result, okText, fx = {}) {
     return false;
   }
   const before = events;
+  const rect = fx.btn?.getBoundingClientRect(); // 重繪前先記位置，刪除按鈕重繪後就不在了
   events = result.events;
   save(events);
+  picked = null;
   render(events.find((e) => !before.includes(e)));
-  pop(fx.btn, fx.icon, fx.color);
+  pop(rect, fx.icon, fx.color);
   navigator.vibrate?.(15);
   undoEvents = before;
   undoLabel = okText;
-  showMsg(`✓ 已記下 ${okText}（${recorder}）`, false, true);
+  showMsg(fx.msg ?? `✓ 已記下 ${okText}（${recorder}）`, false, true);
   return true;
+}
+
+// US-1：誤點的紀錄在列表刪除；刪錯了 5 秒內可復原
+function removeEvent(e, btn) {
+  const label = `${describe(e)}（${(e.at ?? e.start).slice(5)}）`;
+  if (apply(deleteEvent(events, e), label, { btn, icon: "🗑 已刪除", color: typeColor(e), msg: `🗑 已刪除 ${label}` })) prefillMl();
+  else render();
 }
 
 function addFeedNow(ml, btn) {

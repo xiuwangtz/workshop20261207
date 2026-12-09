@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { addFeed, addDiaper, startSleep, endSleep, openSleep, lastFeedMl, formatTime } from "../src/events.js";
+import { addFeed, addDiaper, startSleep, endSleep, openSleep, lastFeedMl, formatTime, deleteEvent } from "../src/events.js";
 import { FEED_PRESETS, FEED_MIN, FEED_MAX, DIAPER_KINDS } from "../src/presets.js";
 
 const t = (s) => new Date(s.replace(" ", "T")); // "2026-12-07 03:00" -> 本地時間 Date
@@ -144,5 +144,46 @@ describe("格式與題目包相容", () => {
     for (const e of events) {
       for (const k of ["at", "start", "end"]) if (k in e) expect(e[k]).toMatch(TIME_RE);
     }
+  });
+});
+
+describe("列表刪除（US-1：誤點可刪除該筆）", () => {
+  const feed = (ml, at) => ({ type: "feed", at, ml, by: "媽媽" });
+
+  it("只刪掉指定的那一筆，其他紀錄與順序不變", () => {
+    const a = feed(60, "2026-12-07 01:00"), b = feed(90, "2026-12-07 02:00"), c = { type: "diaper", at: "2026-12-07 02:05", kind: "濕", by: "爸爸" };
+    const r = deleteEvent([a, b, c], b);
+    expect(r.ok).toBe(true);
+    expect(r.events).toEqual([a, c]);
+  });
+
+  it("連點產生兩筆一模一樣的紀錄，刪一筆只會少一筆", () => {
+    const x = feed(90, "2026-12-07 02:00"), y = feed(90, "2026-12-07 02:00");
+    const r = deleteEvent([x, y], y);
+    expect(r.events).toHaveLength(1);
+    expect(r.events[0]).toBe(x);
+  });
+
+  it("不修改原本的陣列", () => {
+    const events = [feed(60, "2026-12-07 01:00")];
+    deleteEvent(events, events[0]);
+    expect(events).toHaveLength(1);
+  });
+
+  it("刪掉最晚那筆餵奶後，預設奶量改帶下一筆（C1-7）", () => {
+    const a = feed(60, "2026-12-07 01:00"), b = feed(150, "2026-12-07 02:00");
+    expect(lastFeedMl(deleteEvent([a, b], b).events)).toBe(60);
+  });
+
+  it("刪掉進行中的睡眠後，可以重新開始睡眠", () => {
+    const events = startSleep([], t("2026-12-07 03:00"), "媽媽").events;
+    const after = deleteEvent(events, openSleep(events)).events;
+    expect(openSleep(after)).toBeNull();
+    expect(startSleep(after, t("2026-12-07 03:05"), "媽媽").ok).toBe(true);
+  });
+
+  it("找不到這筆（例如已被刪除）時回傳錯誤", () => {
+    const r = deleteEvent([feed(60, "2026-12-07 01:00")], feed(60, "2026-12-07 01:00"));
+    expect(r.ok).toBe(false);
   });
 });

@@ -34,6 +34,13 @@
   @keyframes slide-in { from { transform:translateY(-14px); opacity:0; } }
   @keyframes flash { 0% { background:color-mix(in srgb, var(--c) 45%, transparent); } 100% { background:transparent; } }
   #list .by { margin-left:auto; color:var(--muted); font-size:14px; }
+  #list li { cursor:pointer; }
+  #list li.picked { background:color-mix(in srgb, var(--c) 22%, transparent); }
+  #list li.picked .by { display:none; }
+  #list li.picked time { min-width:0; }
+  #list .del { margin-left:auto; min-height:36px; padding:0 14px; font-size:15px; border-radius:12px; background:color-mix(in srgb, var(--err) 30%, var(--panel)); box-shadow:none; }
+  #list li.leaving { animation: leave .22s ease-in forwards; }
+  @keyframes leave { to { opacity:0; transform:translateX(40px); } }
   #list time { color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums; min-width:8.6em; }
   #list li span:not(.by) { font-size:15px; min-width:0; overflow:hidden; text-overflow:ellipsis; }
   .t-feed { --c:var(--feed); } .t-濕 { --c:var(--wet); } .t-便 { --c:var(--poop); } .t-sleep { --c:var(--sleep); }
